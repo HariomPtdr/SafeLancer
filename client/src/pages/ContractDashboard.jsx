@@ -5,6 +5,8 @@ import Navbar from '../components/Navbar'
 import { StatusPill, Avatar, BackLink, inr, fmtDate, humanize } from '../components/ui'
 import toast from 'react-hot-toast'
 import AiDetectionBadge from '../components/AiDetectionBadge'
+import PaymentModeBadge from '../components/PaymentModeBadge'
+import { fundMilestone, toastFundResult, isDemoOrder } from '../utils/razorpay'
 
 /** Build a full URL for a file stored either locally (/uploads/...) or on a CDN (https://...). */
 const fileUrl = (path) => {
@@ -139,61 +141,20 @@ export default function ContractDashboard() {
   const handleFund = async (milestone) => {
     setActionLoading(milestone._id + 'fund')
     try {
-      const { data } = await api.post(`/api/milestones/${milestone._id}/fund`)
-      if (!data.razorpayKeyId || data.razorpayOrderId?.startsWith('order_test_')) {
-        toast.success(`Funded! ₹${milestone.amount.toLocaleString()} + ₹${data.clientFee?.toLocaleString() ?? Math.round(milestone.amount * 0.02)} platform fee (no-key mode)`)
-        await load()
-        setActionLoading(null)
-        return
-      }
-      if (!window.Razorpay) {
-        toast.error('Payment gateway failed to load. Please refresh and try again.')
-        setActionLoading(null)
-        return
-      }
-      const clientTotal = data.clientTotal || Math.round(milestone.amount * 1.02)
-      const isTestKey = data.razorpayKeyId?.startsWith('rzp_test_')
-      const options = {
-        key: data.razorpayKeyId,
-        amount: Math.round(clientTotal * 100),
-        currency: 'INR',
-        name: 'SafeLancer Escrow',
-        description: `${milestone.title} · ₹${milestone.amount.toLocaleString()} + ₹${data.clientFee?.toLocaleString()} fee`,
-        order_id: data.razorpayOrderId,
-        handler: async (response) => {
-          try {
-            await api.post(`/api/milestones/${milestone._id}/verify-payment`, {
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            })
-            toast.success('Payment verified! Milestone funded.')
-            await load()
-          } catch { toast.error('Payment verification failed. Contact support if amount was deducted.') }
-        },
-        prefill: { name: user.name, email: user.email },
-        theme: { color: '#EA580C' },
-        notes: { milestoneId: milestone._id, platformFee: data.clientFee },
-        modal: {
-          ondismiss: () => { toast('Payment cancelled.'); setActionLoading(null) },
-          confirm_close: true,
-          escape: false,
-        }
-      }
-      if (isTestKey) {
-        options.description += ' [Test Mode — use test card: 4111 1111 1111 1111]'
-      }
-      const rzp = new window.Razorpay(options)
-      rzp.on('payment.failed', (response) => {
-        toast.error(`Payment failed: ${response.error?.description || 'Unknown error'}`)
-        setActionLoading(null)
-      })
-      rzp.open()
+      const result = await fundMilestone(milestone, user)
+      toastFundResult(result)
+      if (result !== 'cancelled') await load()
+      // Webhook finishes a 'confirming' payment server-side; refresh again shortly to pick it up
+      if (result === 'confirming') setTimeout(load, 8000)
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to initiate payment')
+      toast.error(err.message || 'Payment failed')
+    } finally {
       setActionLoading(null)
     }
   }
+
+  // A pending milestone that already has a real Razorpay order was started but not completed
+  const paymentStarted = (m) => m.status === 'pending_deposit' && !isDemoOrder(m.razorpayOrderId)
 
   const handleSubmitFile = async (milestoneId) => {
     const form = submitForms[milestoneId] || {}
@@ -454,8 +415,9 @@ export default function ContractDashboard() {
                     <p className="text-[10px] mt-0.5" style={{ color: 'rgb(var(--slate-500))' }}>+₹{Math.round(advanceMilestone.amount * 0.02).toLocaleString()} fee = ₹{Math.round(advanceMilestone.amount * 1.02).toLocaleString()} total</p>
                     <button onClick={() => handleFund(advanceMilestone)} disabled={actionLoading === advanceMilestone._id + 'fund'}
                       className="btn-purple mt-1.5 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-50 transition-colors">
-                      {actionLoading === advanceMilestone._id + 'fund' ? '...' : 'Fund Advance'}
+                      {actionLoading === advanceMilestone._id + 'fund' ? 'Opening Razorpay…' : paymentStarted(advanceMilestone) ? 'Complete payment' : 'Fund Advance'}
                     </button>
+                    <PaymentModeBadge className="mt-1.5 flex justify-end" />
                   </>
                 )}
               </div>
@@ -758,10 +720,18 @@ export default function ContractDashboard() {
                       <p className="text-[10px] mb-1.5" style={{ color: 'rgb(var(--slate-500))' }}>
                         ₹{m.amount?.toLocaleString()} + ₹{Math.round(m.amount * 0.02).toLocaleString()} platform fee = <span className="font-bold" style={{ color: 'rgb(var(--slate-900))' }}>₹{Math.round(m.amount * 1.02).toLocaleString()} total</span>
                       </p>
-                      <button onClick={() => handleFund(m)} disabled={isL('fund')}
-                        className="btn-purple px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">
-                        {isL('fund') ? 'Processing...' : `Fund Phase — ₹${Math.round(m.amount * 1.02).toLocaleString()}`}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button onClick={() => handleFund(m)} disabled={isL('fund')}
+                          className="btn-purple px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">
+                          {isL('fund') ? 'Opening Razorpay…' : `${paymentStarted(m) ? 'Complete payment' : 'Fund Phase'} — ₹${Math.round(m.amount * 1.02).toLocaleString()}`}
+                        </button>
+                        <PaymentModeBadge />
+                      </div>
+                      {paymentStarted(m) && (
+                        <p className="mt-1.5 text-[11px]" style={{ color: 'rgb(var(--slate-500))' }}>
+                          A payment was started for this phase. If you already paid, it will show as funded within a minute.
+                        </p>
+                      )}
                     </div>
                   )}
                   {m.status === 'pending_deposit' && m._id !== fundablePhaseId && (

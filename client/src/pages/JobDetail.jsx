@@ -4,6 +4,7 @@ import api from '../api'
 import Navbar from '../components/Navbar'
 import { StatusPill, Chip, Avatar, BackLink, btn, inr, timeAgo, fmtDate } from '../components/ui'
 import toast from 'react-hot-toast'
+import { fundMilestone, toastFundResult } from '../utils/razorpay'
 import { calcCompletion } from '../utils/profileCompletion'
 
 // profileCompletion is kept for the initial render guard; overridden by fresh API value on mount
@@ -99,42 +100,17 @@ export default function JobDetail() {
 
   const handleAdvancePayment = async (advanceMilestone, contractId) => {
     try {
-      const { data } = await api.post(`/api/milestones/${advanceMilestone._id}/fund`)
-      const isTestMode = !data.razorpayKeyId || data.razorpayKeyId.includes('placeholder') || data.razorpayOrderId?.startsWith('order_test_')
-      if (isTestMode) {
-        toast.success('Advance payment secured! Project is now active.')
-        navigate(`/contracts/${contractId}`)
-        return
-      }
-      const options = {
-        key: data.razorpayKeyId,
-        amount: Math.round(advanceMilestone.amount * 100),
-        currency: 'INR',
-        name: 'SafeLancer Escrow',
-        description: advanceMilestone.title,
-        order_id: data.razorpayOrderId,
-        handler: async (response) => {
-          try {
-            await api.post(`/api/milestones/${advanceMilestone._id}/verify-payment`, {
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            })
-            toast.success('Advance payment secured! Project is now active.')
-            navigate(`/contracts/${contractId}`)
-          } catch { toast.error('Payment verification failed.') }
-        },
-        prefill: { name: user.name, email: user.email },
-        theme: { color: '#EA580C' },
-        modal: { ondismiss: () => toast('Payment cancelled. The contract is on hold until advance is paid.') }
-      }
-      const rzp = new window.Razorpay(options)
-      rzp.on('payment.failed', (response) => toast.error(`Payment failed: ${response.error.description}`))
-      rzp.open()
+      const result = await fundMilestone(advanceMilestone, user)
+      if (result === 'cancelled') { toast('Payment cancelled. The contract is on hold until the advance is paid.', { icon: 'ℹ️', duration: 5000 }); return }
+      if (result === 'funded') toast.success('Advance payment secured! Project is now active.')
+      else toastFundResult(result)
+      navigate(`/contracts/${contractId}`)
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to initiate advance payment')
+      toast.error(err.message || 'Advance payment failed. You can retry from the contract page.')
+      navigate(`/contracts/${contractId}`)
     }
   }
+
 
   const action = async (bidId, endpoint, body = {}) => {
     setActionLoading(bidId + endpoint)

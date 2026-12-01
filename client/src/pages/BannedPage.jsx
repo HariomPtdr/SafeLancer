@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import api from '../api'
 import toast from 'react-hot-toast'
+import { openCheckout } from '../utils/razorpay'
+import PaymentModeBadge from '../components/PaymentModeBadge'
 
 export default function BannedPage() {
   const [banInfo, setBanInfo] = useState({ reason: '', penaltyDue: 0 })
@@ -23,30 +25,27 @@ export default function BannedPage() {
         setTimeout(() => { window.location.href = '/' }, 1500)
         return
       }
-      // Live mode: open Razorpay
-      const options = {
-        key: data.razorpayKeyId,
-        amount: Math.round(data.amount * 100),
-        currency: 'INR',
-        name: 'SafeLancer Penalty Payment',
-        description: 'Account reinstatement fee',
-        order_id: data.orderId,
-        handler: async (response) => {
-          try {
-            await api.post('/api/auth/pay-penalty/confirm', {
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            })
-            toast.success('Penalty paid. Account restored!')
-            localStorage.removeItem('banInfo')
-            setTimeout(() => { window.location.href = '/' }, 1500)
-          } catch { toast.error('Payment confirmation failed. Contact support.') }
-        },
-        theme: { color: '#EA580C' }
+      let response
+      try {
+        response = await openCheckout({
+          keyId: data.razorpayKeyId,
+          orderId: data.orderId,
+          name: 'SafeLancer',
+          description: 'Account reinstatement fee',
+        })
+      } catch (e) {
+        if (e.code === 'dismissed') toast('Payment cancelled.', { icon: 'ℹ️' })
+        else toast.error(e.message)
+        return
       }
-      const rzp = new window.Razorpay(options)
-      rzp.open()
+      try {
+        await api.post('/api/auth/pay-penalty/confirm', response)
+        toast.success('Penalty paid. Account restored!')
+      } catch {
+        toast('Payment received. We are confirming it, your account will be restored in a minute.', { icon: 'ℹ️', duration: 6000 })
+      }
+      localStorage.removeItem('banInfo')
+      setTimeout(() => { window.location.href = '/' }, 2000)
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to process penalty payment')
     } finally {
@@ -87,6 +86,7 @@ export default function BannedPage() {
         >
           {loading ? 'Processing...' : banInfo.penaltyDue > 0 ? `Pay Penalty — ₹${banInfo.penaltyDue?.toLocaleString()}` : 'Clear Penalty & Restore Access'}
         </button>
+        <PaymentModeBadge className="mb-3 flex justify-center" />
         <p className="text-xs" style={{ color: 'rgb(var(--slate-500))' }}>
           Need help?{' '}
           <a href="mailto:support@safelancer.in" style={{ color: 'rgb(var(--slate-600))' }} className="hover:text-slate-900 transition-colors">Contact support</a>

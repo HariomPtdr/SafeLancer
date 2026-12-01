@@ -3,6 +3,14 @@ const router = express.Router();
 const { verifyWebhookSignature } = require('../services/razorpay');
 const { applyPayment } = require('../services/paymentEvents');
 
+// GET /api/payments/config — tells the UI which payment mode the server is in.
+// demo: no Razorpay keys, payments are simulated; test: rzp_test_ keys; live: rzp_live_ keys.
+router.get('/config', (req, res) => {
+  const key = process.env.RAZORPAY_KEY_ID || '';
+  const mode = key.startsWith('rzp_live_') ? 'live' : key.startsWith('rzp_test_') ? 'test' : 'demo';
+  res.json({ mode, keyId: mode === 'demo' ? null : key });
+});
+
 // POST /api/payments/webhook — Razorpay server-to-server events.
 // Mounted with express.raw() so the signature is checked against the exact bytes Razorpay sent.
 // Safety net for when the client closes the browser after paying, before the checkout handler runs.

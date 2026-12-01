@@ -4,6 +4,7 @@ import api from '../api'
 import Navbar from '../components/Navbar'
 import { PageHeader, Stat, StatusPill, btn, inr, humanize, fmtDate } from '../components/ui'
 import PaymentVerifyModal from '../components/PaymentVerifyModal'
+import PaymentModeBadge from '../components/PaymentModeBadge'
 import toast from 'react-hot-toast'
 import { calcCompletion } from '../utils/profileCompletion'
 
@@ -150,7 +151,8 @@ export default function PaymentSettings() {
 
       <main className="mx-auto max-w-6xl px-4 py-8 pb-16 sm:px-6">
         <PageHeader eyebrow="Payments" title={isFreelancer ? 'Payouts & earnings' : 'Payments & escrow'}
-          subtitle={isFreelancer ? 'Money waiting for you in escrow, and everything you have been paid.' : 'What you have funded, what is held in escrow, and what has been released.'} />
+          subtitle={isFreelancer ? 'Money waiting for you in escrow, and everything you have been paid.' : 'What you have funded, what is held in escrow, and what has been released.'}
+          actions={<PaymentModeBadge />} />
 
         {/* Summary */}
         <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">

@@ -1,16 +1,7 @@
 import { useState } from 'react'
 import api from '../api'
-
-function loadRazorpayScript() {
-  return new Promise(resolve => {
-    if (window.Razorpay) return resolve(true)
-    const script = document.createElement('script')
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
-    script.onload = () => resolve(true)
-    script.onerror = () => resolve(false)
-    document.body.appendChild(script)
-  })
-}
+import { openCheckout } from '../utils/razorpay'
+import PaymentModeBadge from './PaymentModeBadge'
 
 const TEST_METHODS = [
   { id: 'upi', label: 'UPI', icon: '📱', sub: 'Google Pay, PhonePe, Paytm' },
@@ -39,39 +30,24 @@ export default function PaymentVerifyModal({ onClose, onVerified }) {
         return
       }
 
-      const loaded = await loadRazorpayScript()
-      if (!loaded) throw new Error('Failed to load Razorpay SDK. Check your internet connection.')
-
-      await new Promise((resolve, reject) => {
-        const rzp = new window.Razorpay({
-          key: order.key,
-          amount: order.amount,
-          currency: order.currency,
-          order_id: order.orderId,
-          name: 'SafeLancer',
-          description: '₹1 refundable — payment method verification',
+      let response
+      try {
+        response = await openCheckout({
+          keyId: order.key,
+          orderId: order.orderId,
+          description: '₹1 refundable payment method verification',
           prefill: { name: user.name || '', email: user.email || '' },
-          theme: { color: '#18181b' },
-          handler: async (response) => {
-            try {
-              await api.post('/api/portfolio/confirm-verification', {
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_signature: response.razorpay_signature,
-              })
-              setStep('success')
-              resolve()
-            } catch (err) {
-              reject(new Error(err.response?.data?.message || 'Signature verification failed'))
-            }
-          },
-          modal: { ondismiss: () => reject(new Error('DISMISSED')) },
         })
-        rzp.on('payment.failed', (resp) => {
-          reject(new Error(resp.error?.description || 'Payment failed'))
-        })
-        rzp.open()
-      })
+      } catch (e) {
+        throw new Error(e.code === 'dismissed' ? 'DISMISSED' : e.message)
+      }
+      setStep('processing')
+      try {
+        await api.post('/api/portfolio/confirm-verification', response)
+      } catch (err) {
+        throw new Error(err.response?.data?.message || 'We could not confirm the payment. Any ₹1 charged will be refunded.')
+      }
+      setStep('success')
     } catch (err) {
       if (err.message === 'DISMISSED') {
         setStep('info')
@@ -153,6 +129,7 @@ export default function PaymentVerifyModal({ onClose, onVerified }) {
                   </div>
                 ))}
               </div>
+              <div className="flex justify-center"><PaymentModeBadge /></div>
               <p className="text-xs text-center" style={{ color: 'rgb(var(--slate-500))' }}>No recurring charges. One-time verification only.</p>
               <button onClick={handleStartVerification}
                 className="btn-purple w-full font-semibold py-3 rounded-xl text-sm transition-colors">
@@ -166,7 +143,7 @@ export default function PaymentVerifyModal({ onClose, onVerified }) {
             <div className="space-y-4">
               <div>
                 <p className="text-sm font-semibold text-slate-900 mb-0.5">Choose payment method</p>
-                <p className="text-xs" style={{ color: 'rgb(var(--slate-500))' }}>Select how you'd like to pay ₹1 for verification</p>
+                <p className="text-xs" style={{ color: 'rgb(var(--slate-500))' }}>Demo mode: no real charge is made. Pick any method to continue.</p>
               </div>
               <div className="space-y-2">
                 {TEST_METHODS.map(m => (

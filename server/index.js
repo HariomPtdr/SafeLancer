@@ -19,6 +19,8 @@ const io = new Server(server, {
 
 // Middleware
 app.use(cors({ origin: allowedOrigins, credentials: true }));
+// Razorpay webhook needs the raw body for signature verification, so mount it before express.json()
+app.use('/api/payments', express.raw({ type: 'application/json' }), require('./routes/payments'));
 app.use(express.json());
 // Videos served statically so the browser can play them natively; code files are gated via /api/milestones/file/:id/code
 app.use('/uploads', (req, res, next) => {

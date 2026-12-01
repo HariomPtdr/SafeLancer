@@ -7,6 +7,7 @@ const Portfolio = require('../models/Portfolio');
 const auth = require('../middleware/auth');
 const { calcCompletion } = require('../utils/profileCompletion');
 const isTestMode = require('../utils/isTestMode');
+const { checkCheckoutResponse } = require('../services/razorpay');
 const { uploadToS3 } = require('../utils/s3');
 
 function razorpayClient() {
@@ -116,6 +117,7 @@ router.post('/create-verification-order', auth, async (req, res) => {
       receipt: 'verify_' + req.user.id + '_' + Date.now(),
       notes: { purpose: 'payment_verification', userId: req.user.id }
     });
+    await Portfolio.findOneAndUpdate({ user: req.user.id }, { $set: { verificationOrderId: order.id } }, { upsert: true });
     res.json({ orderId: order.id, amount: order.amount, currency: order.currency, key: process.env.RAZORPAY_KEY_ID });
   } catch (err) {
     res.status(500).json({ message: 'Failed to create order', error: err.message });
@@ -129,7 +131,7 @@ router.post('/confirm-verification', auth, async (req, res) => {
     const { razorpay_payment_id, razorpay_order_id, razorpay_signature } = req.body;
 
     // Test mode: skip signature check and refund for mock orders
-    if (razorpay_order_id?.startsWith('order_test_')) {
+    if (isTestMode() && razorpay_order_id?.startsWith('order_test_')) {
       const portfolio = await Portfolio.findOneAndUpdate(
         { user: req.user.id },
         { $set: { paymentVerified: true } },
@@ -140,21 +142,14 @@ router.post('/confirm-verification', auth, async (req, res) => {
       return res.json({ paymentVerified: true, completionPercent: completion });
     }
 
-    if (!razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
-      return res.status(400).json({ message: 'Missing payment fields' });
-    }
-    const expectedSig = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-      .update(razorpay_order_id + '|' + razorpay_payment_id)
-      .digest('hex');
-    if (expectedSig !== razorpay_signature) {
-      return res.status(400).json({ message: 'Payment signature verification failed' });
-    }
+    const existing = await Portfolio.findOne({ user: req.user.id }, 'verificationOrderId');
+    const sigError = checkCheckoutResponse(req.body, existing?.verificationOrderId);
+    if (sigError) return res.status(400).json({ message: sigError });
     const razorpay = razorpayClient();
     await razorpay.payments.refund(razorpay_payment_id, { amount: 100, speed: 'optimum', notes: { reason: 'payment_method_verification' } });
     const portfolio = await Portfolio.findOneAndUpdate(
       { user: req.user.id },
-      { $set: { paymentVerified: true } },
+      { $set: { paymentVerified: true, verificationOrderId: '' } },
       { new: true, upsert: true }
     );
     const completion = calcCompletion(portfolio.role, portfolio.toObject());

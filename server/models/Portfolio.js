@@ -39,6 +39,7 @@ const portfolioSchema = new mongoose.Schema({
   upiId:                  { type: String, default: '' },
   razorpayContactId:      { type: String, default: '' },
   razorpayFundAccountId:  { type: String, default: '' },
+  verificationOrderId:    { type: String, default: '' },
   payoutDetailsAdded:     { type: Boolean, default: false },
   completionPercent:      { type: Number, default: 20 },
   isVisible:              { type: Boolean, default: true }

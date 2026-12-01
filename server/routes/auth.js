@@ -267,6 +267,7 @@ router.post('/pay-penalty', auth, async (req, res) => {
       receipt: `penalty-${user._id}`,
       notes: { userId: user._id.toString(), type: 'penalty' }
     });
+    await User.updateOne({ _id: user._id }, { $set: { penaltyOrderId: order.id } });
     res.json({ orderId: order.id, amount: user.penaltyDue, razorpayKeyId: process.env.RAZORPAY_KEY_ID });
   } catch (err) {
     res.status(500).json({ message: 'Server error', error: err.message });
@@ -276,15 +277,13 @@ router.post('/pay-penalty', auth, async (req, res) => {
 // POST /api/auth/pay-penalty/confirm — confirm penalty payment and unban
 router.post('/pay-penalty/confirm', auth, async (req, res) => {
   try {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
-    const crypto = require('crypto');
-    const body = razorpay_order_id + '|' + razorpay_payment_id;
-    const expectedSig = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET).update(body).digest('hex');
-    if (expectedSig !== razorpay_signature) return res.status(400).json({ message: 'Invalid signature' });
+    const { checkCheckoutResponse } = require('../services/razorpay');
+    const { markPenaltyPaid } = require('../services/paymentEvents');
+    const current = await User.findById(req.user.id, 'penaltyOrderId');
+    const sigError = checkCheckoutResponse(req.body, current?.penaltyOrderId);
+    if (sigError) return res.status(400).json({ message: sigError });
 
-    const user = await User.findByIdAndUpdate(req.user.id, {
-      penaltyDue: 0, isBanned: false, banReason: ''
-    }, { new: true });
+    const user = await markPenaltyPaid(current.penaltyOrderId);
     res.json({ message: 'Penalty paid. Account restored.', user });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });

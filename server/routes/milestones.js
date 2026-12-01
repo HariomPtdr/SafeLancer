@@ -12,6 +12,8 @@ const { analyzeVideo } = require('../utils/realityDefender');
 const { uploadToS3 } = require('../utils/s3');
 const { performRelease } = require('../services/releaseService');
 const isTestMode = require('../utils/isTestMode');
+const { getRazorpay, checkCheckoutResponse } = require('../services/razorpay');
+const { markMilestonePaid } = require('../services/paymentEvents');
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
 
@@ -62,6 +64,7 @@ router.post('/:id/fund', auth, async (req, res) => {
     const milestone = await Milestone.findById(req.params.id);
     if (!milestone) return res.status(404).json({ message: 'Not found' });
     if (milestone.client.toString() !== req.user.id) return res.status(403).json({ message: 'Clients only' });
+    if (milestone.status !== 'pending_deposit') return res.status(400).json({ message: 'This milestone is already funded' });
 
     // Enforce sequential phase funding — phase N requires phase N-1 to be approved/released
     if (!milestone.isAdvance && milestone.milestoneNumber > 1) {
@@ -84,72 +87,70 @@ router.post('/:id/fund', auth, async (req, res) => {
     milestone.clientTotal = clientTotal;
     milestone.freelancerPayout = freelancerPayout;
 
+    const feeFields = { clientTotal, clientFee, freelancerFee, freelancerPayout, platformFee };
+
     if (isTestMode()) {
+      // No Razorpay keys configured: fund instantly so the flow can be demoed
       milestone.razorpayOrderId = 'order_test_' + Date.now();
-    } else {
-      const Razorpay = require('razorpay');
-      const razorpay = new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID, key_secret: process.env.RAZORPAY_KEY_SECRET });
-      const order = await razorpay.orders.create({
-        amount: Math.round(clientTotal * 100),
-        currency: 'INR',
-        receipt: milestone._id.toString(),
-        notes: { milestoneId: milestone._id.toString() }
-      });
-      milestone.razorpayOrderId = order.id;
+      milestone.fundedAt = new Date();
+      await milestone.save();
+      const updated = await milestoneTransition(milestone._id, 'funded');
+      if (milestone.isAdvance) {
+        await Contract.findByIdAndUpdate(milestone.contract, { status: 'active' });
+        const contract = await Contract.findById(milestone.contract);
+        if (contract) await Job.findByIdAndUpdate(contract.job, { status: 'in_progress' });
+      }
+      return res.json({ ...updated.toObject(), razorpayOrderId: updated.razorpayOrderId, razorpayKeyId: process.env.RAZORPAY_KEY_ID, ...feeFields });
     }
 
-    milestone.fundedAt = new Date();
+    // Live: create an order only. The milestone moves to 'funded' once the payment
+    // is verified (checkout handler or webhook), never before money is captured.
+    // Reuse an earlier unpaid order (client dismissed checkout) so a late payment on it still matches.
+    if (milestone.razorpayOrderId && !milestone.razorpayOrderId.startsWith('order_test_')) {
+      const existing = await getRazorpay().orders.fetch(milestone.razorpayOrderId).catch(() => null);
+      if (existing?.status === 'paid') {
+        // Paid but never confirmed (browser closed, webhook not yet delivered) — apply it now, don't charge twice
+        const { items = [] } = await getRazorpay().orders.fetchPayments(existing.id);
+        const captured = items.find(p => p.status === 'captured');
+        if (captured) await markMilestonePaid(existing.id, captured.id);
+        return res.status(409).json({ message: 'This milestone has already been paid. Refresh to see the update.' });
+      }
+      if (existing && existing.status !== 'paid' && existing.amount === Math.round(clientTotal * 100)) {
+        await milestone.save();
+        return res.json({ ...milestone.toObject(), razorpayOrderId: existing.id, razorpayKeyId: process.env.RAZORPAY_KEY_ID, ...feeFields });
+      }
+    }
+    const order = await getRazorpay().orders.create({
+      amount: Math.round(clientTotal * 100),
+      currency: 'INR',
+      receipt: milestone._id.toString(),
+      notes: { type: 'milestone', milestoneId: milestone._id.toString(), contractId: milestone.contract.toString() }
+    });
+    milestone.razorpayOrderId = order.id;
     await milestone.save();
-    const updated = await milestoneTransition(milestone._id, 'funded');
 
-    // Advance payment funded in test mode → activate contract and start the job
-    if (milestone.isAdvance && isTestMode()) {
-      await Contract.findByIdAndUpdate(milestone.contract, { status: 'active' });
-      const contract = await Contract.findById(milestone.contract);
-      if (contract) await Job.findByIdAndUpdate(contract.job, { status: 'in_progress' });
-    }
-
-    res.json({ ...updated.toObject(), razorpayOrderId: updated.razorpayOrderId, razorpayKeyId: process.env.RAZORPAY_KEY_ID, clientTotal, clientFee, freelancerFee, freelancerPayout, platformFee });
+    res.json({ ...milestone.toObject(), razorpayOrderId: order.id, razorpayKeyId: process.env.RAZORPAY_KEY_ID, ...feeFields });
   } catch (err) {
     res.status(500).json({ message: 'Server error', error: err.message });
   }
 });
 
-// POST /api/milestones/:id/verify-payment
+// POST /api/milestones/:id/verify-payment — called by the Razorpay checkout handler
 router.post('/:id/verify-payment', auth, async (req, res) => {
   try {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
     const milestone = await Milestone.findById(req.params.id);
     if (!milestone) return res.status(404).json({ message: 'Not found' });
     if (milestone.client.toString() !== req.user.id) return res.status(403).json({ message: 'Clients only' });
 
     if (milestone.razorpayPaymentId) {
-      return res.status(400).json({ message: 'Payment already verified for this milestone' });
+      // Already applied (e.g. the webhook got there first)
+      return res.json({ success: true, milestoneId: milestone._id, contractId: milestone.contract });
     }
 
-    if (!process.env.RAZORPAY_KEY_SECRET) {
-      return res.status(500).json({ message: 'Razorpay not configured on server' });
-    }
+    const error = checkCheckoutResponse(req.body, milestone.razorpayOrderId);
+    if (error) return res.status(400).json({ message: error });
 
-    const body = razorpay_order_id + '|' + razorpay_payment_id;
-    const expectedSignature = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-      .update(body).digest('hex');
-
-    if (expectedSignature !== razorpay_signature) {
-      return res.status(400).json({ message: 'Invalid payment signature' });
-    }
-
-    milestone.razorpayPaymentId = razorpay_payment_id;
-    await milestone.save();
-
-    // If this is the advance milestone, activate the contract and start the job
-    // Note: milestone is already 'funded' from the /fund call — do NOT transition again
-    if (milestone.isAdvance) {
-      await Contract.findByIdAndUpdate(milestone.contract, { status: 'active' });
-      const contract = await Contract.findById(milestone.contract);
-      if (contract) await Job.findByIdAndUpdate(contract.job, { status: 'in_progress' });
-    }
-
+    await markMilestonePaid(milestone.razorpayOrderId, req.body.razorpay_payment_id);
     res.json({ success: true, milestoneId: milestone._id, contractId: milestone.contract });
   } catch (err) {
     res.status(500).json({ message: 'Server error', error: err.message });

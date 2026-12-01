@@ -31,6 +31,7 @@ const userSchema = new mongoose.Schema({
   banReason: { type: String, default: '' },
   penaltyDue: { type: Number, default: 0 },
   penaltyCount: { type: Number, default: 0 },
+  penaltyOrderId: { type: String, default: '' },
   walletBalance: { type: Number, default: 0 },
   verificationStatus: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' }
 }, { timestamps: true });

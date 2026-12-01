@@ -14,6 +14,7 @@
 | `RAZORPAY_KEY_ID` | Yes* | `rzp_live_xxxxxxxxxxxx` | Razorpay API key ID |
 | `RAZORPAY_KEY_SECRET` | Yes* | `your_secret` | Razorpay API secret |
 | `RAZORPAY_ACCOUNT_NUMBER` | Yes* | `1112220000xxxx` | Bank account for payouts |
+| `RAZORPAY_WEBHOOK_SECRET` | Recommended | `whsec_xxxx` | Secret for `POST /api/payments/webhook` (events: `payment.captured`, `order.paid`) |
 | `AWS_ACCESS_KEY_ID` | No** | `AKIA...` | AWS IAM access key |
 | `AWS_SECRET_ACCESS_KEY` | No** | `wJalr...` | AWS IAM secret key |
 | `AWS_S3_BUCKET` | No** | `safelancer-uploads` | S3 bucket name |
@@ -72,6 +73,7 @@
 2. **Test mode** — use `rzp_test_*` keys for development
 3. **Live mode** — complete KYC, use `rzp_live_*` keys for production
 4. For payouts: set `RAZORPAY_ACCOUNT_NUMBER` to your linked bank account
+5. Dashboard → Webhooks → add `<SERVER_URL>/api/payments/webhook` with events `payment.captured` and `order.paid`, and set the same secret as `RAZORPAY_WEBHOOK_SECRET`
 
 ---
 

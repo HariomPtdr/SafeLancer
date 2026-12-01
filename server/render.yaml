@@ -31,6 +31,8 @@ services:
         sync: false
       - key: RAZORPAY_ACCOUNT_NUMBER
         sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
       - key: IMAGEKIT_PRIVATE_KEY
         sync: false
       - key: IMAGEKIT_PUBLIC_KEY

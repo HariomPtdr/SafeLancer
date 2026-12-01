@@ -484,20 +484,22 @@ router.post('/:id/verify-payment', auth, async (req, res) => {
     if (!job) return res.status(404).json({ message: 'Job not found' });
     if (job.client.toString() !== req.user.id) return res.status(403).json({ message: 'Not your job' });
 
-    // Test mode orders bypass signature check
-    if (razorpay_order_id?.startsWith('order_test_')) {
+    // Test mode orders bypass signature check — only when no live keys are configured
+    if (require('../utils/isTestMode')() && razorpay_order_id?.startsWith('order_test_')) {
       job.paymentStatus = 'paid';
       job.status = 'open';
       await job.save();
       return res.json({ success: true });
     }
 
-    const expectedSig = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-      .update(razorpay_order_id + '|' + razorpay_payment_id)
-      .digest('hex');
-    if (expectedSig !== razorpay_signature) {
+    const { verifyPaymentSignature, getRazorpay } = require('../services/razorpay');
+    if (!verifyPaymentSignature(razorpay_order_id, razorpay_payment_id, razorpay_signature)) {
       return res.status(400).json({ message: 'Invalid payment signature' });
+    }
+    // Bind the payment to this job: the order must have been created for it
+    const order = await getRazorpay().orders.fetch(razorpay_order_id);
+    if (order.notes?.jobId !== job._id.toString()) {
+      return res.status(400).json({ message: 'Payment does not match this job' });
     }
 
     job.paymentStatus = 'paid';

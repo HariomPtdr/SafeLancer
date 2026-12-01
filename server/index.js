@@ -42,6 +42,7 @@ app.use('/api/disputes', require('./routes/disputes'));
 app.use('/api/ratings', require('./routes/ratings'));
 app.use('/api/messages', require('./routes/messages'));
 app.use('/api/transactions', require('./routes/transactions'));
+app.use('/api/withdrawals', require('./routes/withdrawals'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/contact', require('./routes/contact'));
 

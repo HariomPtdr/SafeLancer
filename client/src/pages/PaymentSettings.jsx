@@ -5,6 +5,7 @@ import Navbar from '../components/Navbar'
 import { PageHeader, Stat, StatusPill, btn, inr, humanize, fmtDate } from '../components/ui'
 import PaymentVerifyModal from '../components/PaymentVerifyModal'
 import PaymentModeBadge from '../components/PaymentModeBadge'
+import WithdrawPanel from '../components/WithdrawPanel'
 import { usePaymentConfig } from '../utils/razorpay'
 import toast from 'react-hot-toast'
 import { calcCompletion } from '../utils/profileCompletion'
@@ -282,6 +283,10 @@ export default function PaymentSettings() {
             )}
 
             {isFreelancer && (
+              <WithdrawPanel className={`${card} p-5`} payoutVerified={!!portfolio?.paymentVerified} onWalletChange={setWallet} />
+            )}
+
+            {isFreelancer && (
               <section className={`${card} p-5`}>
                 <div className="flex items-center justify-between">
                   <h2 className="text-base font-semibold text-slate-900">Payout account</h2>
@@ -319,7 +324,7 @@ export default function PaymentSettings() {
                       </div>
                     ) : (
                       <p className="mt-3 flex items-start gap-2 border-t border-slate-200 pt-3 text-sm text-slate-600">{check}
-                        {bankPayouts ? 'Payouts go here when milestones are released.' : 'Earnings are credited to your SafeLancer wallet. Transfers to this account start once bank payouts are enabled.'}
+                        {bankPayouts ? 'Payouts go here when milestones are released.' : 'Earnings go to your SafeLancer wallet. Withdrawals are sent to this account.'}
                       </p>
                     )}
                   </div>

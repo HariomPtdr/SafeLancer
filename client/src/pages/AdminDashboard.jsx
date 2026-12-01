@@ -794,8 +794,148 @@ function ContactMessagesTab() {
   )
 }
 
+function WithdrawalsTab({ onCountChange }) {
+  const [filter, setFilter] = useState('pending')
+  const [rows, setRows] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [refs, setRefs] = useState({})
+  const [rejecting, setRejecting] = useState(null)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(null)
+
+  const load = () => {
+    setLoading(true)
+    return api.get(`/api/withdrawals/admin${filter === 'all' ? '' : `?status=${filter}`}`)
+      .then(r => { setRows(r.data.withdrawals || []); onCountChange?.(r.data.pendingCount || 0) })
+      .catch(() => toast.error('Failed to load withdrawals'))
+      .finally(() => setLoading(false))
+  }
+  useEffect(() => { load() }, [filter])
+
+  const copy = (text) => navigator.clipboard?.writeText(text).then(() => toast.success('Copied'), () => {})
+
+  const markPaid = async (w) => {
+    setBusy(w._id)
+    try {
+      await api.post(`/api/withdrawals/${w._id}/mark-paid`, { reference: refs[w._id] || '' })
+      toast.success(`Marked ₹${w.amount.toLocaleString('en-IN')} as paid`)
+      await load()
+    } catch (err) { toast.error(err.response?.data?.message || 'Failed') } finally { setBusy(null) }
+  }
+
+  const reject = async (w) => {
+    setBusy(w._id)
+    try {
+      await api.post(`/api/withdrawals/${w._id}/reject`, { note })
+      toast.success('Rejected. The amount was returned to their wallet.')
+      setRejecting(null); setNote('')
+      await load()
+    } catch (err) { toast.error(err.response?.data?.message || 'Failed') } finally { setBusy(null) }
+  }
+
+  const STATUS_STYLE = {
+    pending: { background: 'rgba(234,88,12,0.1)', color: '#C2410C' },
+    paid: { background: 'rgba(16,185,129,0.1)', color: '#059669' },
+    rejected: { background: 'rgba(239,68,68,0.1)', color: '#DC2626' },
+    cancelled: { background: 'rgb(var(--slate-100))', color: 'rgb(var(--slate-500))' },
+  }
+  const field = { background: 'rgb(var(--surface))', border: '1px solid rgb(var(--slate-200))', color: 'rgb(var(--slate-900))' }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <p className="text-sm" style={{ color: 'rgb(var(--slate-500))' }}>
+          Send the money from your UPI app or bank, then record the transfer reference here.
+        </p>
+        <div className="flex gap-1">
+          {['pending', 'paid', 'rejected', 'all'].map(f => (
+            <button key={f} onClick={() => setFilter(f)} className="px-3 py-1.5 rounded-lg text-xs font-semibold capitalize"
+              style={filter === f ? { background: 'rgb(var(--slate-900))', color: 'rgb(var(--surface))' } : { color: 'rgb(var(--slate-500))', border: '1px solid rgb(var(--slate-200))' }}>
+              {f}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="flex justify-center py-8">
+          <div className="animate-spin h-6 w-6 border-2 border-t-transparent rounded-full" style={{ borderColor: '#EA580C', borderTopColor: 'transparent' }} />
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="dark-card p-6 text-center text-sm" style={{ color: 'rgb(var(--slate-500))' }}>
+          {filter === 'pending' ? 'No withdrawal requests waiting. You are all caught up.' : 'No withdrawals here yet.'}
+        </div>
+      ) : rows.map(w => (
+        <div key={w._id} className="dark-card p-4" style={{ borderLeft: w.status === 'pending' ? '3px solid #EA580C' : '3px solid rgb(var(--slate-200))' }}>
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-lg font-bold tabular-nums" style={{ color: 'rgb(var(--slate-900))' }}>₹{w.amount.toLocaleString('en-IN')}</span>
+                <span className="text-xs px-2 py-0.5 rounded-md font-semibold capitalize" style={STATUS_STYLE[w.status]}>{w.status}</span>
+              </div>
+              <p className="text-sm mt-0.5" style={{ color: 'rgb(var(--slate-600))' }}>
+                {w.freelancer?.name || 'Unknown'} <span style={{ color: 'rgb(var(--slate-500))' }}>· {w.freelancer?.email}</span>
+              </p>
+              <p className="text-xs mt-0.5" style={{ color: 'rgb(var(--slate-500))' }}>
+                Requested {new Date(w.createdAt).toLocaleString('en-IN')}
+                {w.processedAt && w.status !== 'pending' && ` · ${w.status} ${new Date(w.processedAt).toLocaleString('en-IN')}`}
+              </p>
+            </div>
+
+            <div className="rounded-lg px-3 py-2 text-sm" style={{ background: 'rgb(var(--slate-50))', border: '1px solid rgb(var(--slate-200))' }}>
+              {w.payoutMethod === 'upi' ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs" style={{ color: 'rgb(var(--slate-500))' }}>UPI</span>
+                  <span className="font-mono font-semibold" style={{ color: 'rgb(var(--slate-900))' }}>{w.upiId}</span>
+                  <button onClick={() => copy(w.upiId)} className="text-xs font-semibold" style={{ color: '#EA580C' }}>Copy</button>
+                </div>
+              ) : (
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs" style={{ color: 'rgb(var(--slate-500))' }}>A/c</span>
+                    <span className="font-mono font-semibold" style={{ color: 'rgb(var(--slate-900))' }}>{w.bankAccountNumber}</span>
+                    <button onClick={() => copy(w.bankAccountNumber)} className="text-xs font-semibold" style={{ color: '#EA580C' }}>Copy</button>
+                  </div>
+                  <div className="text-xs" style={{ color: 'rgb(var(--slate-600))' }}>{w.accountHolderName} · <span className="font-mono">{w.ifscCode}</span></div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {w.status === 'paid' && w.reference && <p className="text-xs mt-2" style={{ color: 'rgb(var(--slate-500))' }}>Reference: <span className="font-mono">{w.reference}</span></p>}
+          {w.status === 'rejected' && w.adminNote && <p className="text-xs mt-2" style={{ color: '#DC2626' }}>Reason: {w.adminNote}</p>}
+
+          {w.status === 'pending' && (
+            rejecting === w._id ? (
+              <div className="mt-3 flex gap-2 flex-wrap">
+                <input value={note} onChange={e => setNote(e.target.value)} placeholder="Reason (shown to the freelancer)"
+                  className="flex-1 min-w-[200px] rounded-lg px-3 py-2 text-sm outline-none" style={field} />
+                <button onClick={() => reject(w)} disabled={busy === w._id || !note.trim()}
+                  className="px-3 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50" style={{ background: '#DC2626' }}>Reject & refund wallet</button>
+                <button onClick={() => { setRejecting(null); setNote('') }} className="px-3 py-2 rounded-lg text-sm" style={{ color: 'rgb(var(--slate-500))' }}>Back</button>
+              </div>
+            ) : (
+              <div className="mt-3 flex gap-2 flex-wrap">
+                <input value={refs[w._id] || ''} onChange={e => setRefs(r => ({ ...r, [w._id]: e.target.value }))}
+                  placeholder="UPI / bank reference (UTR)" className="flex-1 min-w-[200px] rounded-lg px-3 py-2 text-sm font-mono outline-none" style={field} />
+                <button onClick={() => markPaid(w)} disabled={busy === w._id || (refs[w._id] || '').trim().length < 4}
+                  className="btn-purple px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">Mark as paid</button>
+                <button onClick={() => setRejecting(w._id)} className="px-3 py-2 rounded-lg text-sm font-semibold" style={{ color: '#DC2626', border: '1px solid rgba(239,68,68,0.3)' }}>Reject</button>
+              </div>
+            )
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState('verification')
+  const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
+  useEffect(() => {
+    api.get('/api/withdrawals/admin?status=pending').then(r => setPendingWithdrawals(r.data.pendingCount || 0)).catch(() => {})
+  }, [])
   const [pendingFreelancers, setPendingFreelancers] = useState([])
   const [stats, setStats] = useState(null)
   const [disputes, setDisputes] = useState([])
@@ -873,11 +1013,12 @@ export default function AdminDashboard() {
         )}
 
         {/* Tabs */}
-        <div className="flex gap-2 mb-5" style={{ borderBottom: '1px solid rgb(var(--slate-200))' }}>
+        <div className="flex gap-2 mb-5 overflow-x-auto whitespace-nowrap" style={{ borderBottom: '1px solid rgb(var(--slate-200))' }}>
           {[
             { key: 'verification', label: `Verification${stats?.pendingVerifications > 0 ? ` (${stats.pendingVerifications})` : ''}` },
             { key: 'disputes', label: `Disputes${openDisputes.length > 0 ? ` (${openDisputes.length})` : ''}` },
             { key: 'payments', label: 'Payments' },
+            { key: 'withdrawals', label: `Withdrawals${pendingWithdrawals > 0 ? ` (${pendingWithdrawals})` : ''}` },
             { key: 'messages', label: 'Messages' },
             { key: 'stats', label: 'Stats' },
           ].map(tab => (
@@ -1075,6 +1216,9 @@ export default function AdminDashboard() {
 
         {/* Tab: Payments */}
         {activeTab === 'payments' && <PaymentsTab />}
+
+        {/* Tab: Withdrawals */}
+        {activeTab === 'withdrawals' && <WithdrawalsTab onCountChange={setPendingWithdrawals} />}
 
         {/* Tab: Messages */}
         {activeTab === 'messages' && <ContactMessagesTab />}

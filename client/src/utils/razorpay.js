@@ -17,21 +17,22 @@ export function loadRazorpay() {
   })
 }
 
-// ── Payment mode (demo | test | live), fetched once per page load ──
-let modePromise = null
-export function getPaymentMode() {
-  if (!modePromise) {
-    modePromise = api.get('/api/payments/config')
-      .then(r => r.data?.mode || 'demo')
-      .catch(() => { modePromise = null; return null })
+// ── Payment config ({ mode: demo | test | live, payouts }), fetched once per page load ──
+let configPromise = null
+export function getPaymentConfig() {
+  if (!configPromise) {
+    configPromise = api.get('/api/payments/config')
+      .then(r => r.data || { mode: 'demo' })
+      .catch(() => { configPromise = null; return null })
   }
-  return modePromise
+  return configPromise
 }
-export function usePaymentMode() {
-  const [mode, setMode] = useState(null)
-  useEffect(() => { let on = true; getPaymentMode().then(m => on && setMode(m)); return () => { on = false } }, [])
-  return mode
+export function usePaymentConfig() {
+  const [config, setConfig] = useState(null)
+  useEffect(() => { let on = true; getPaymentConfig().then(c => on && setConfig(c)); return () => { on = false } }, [])
+  return config
 }
+export const usePaymentMode = () => usePaymentConfig()?.mode ?? null
 
 export const isDemoOrder = (orderId) => !orderId || orderId.startsWith('order_test_')
 

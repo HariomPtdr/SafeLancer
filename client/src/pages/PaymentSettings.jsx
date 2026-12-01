@@ -5,6 +5,7 @@ import Navbar from '../components/Navbar'
 import { PageHeader, Stat, StatusPill, btn, inr, humanize, fmtDate } from '../components/ui'
 import PaymentVerifyModal from '../components/PaymentVerifyModal'
 import PaymentModeBadge from '../components/PaymentModeBadge'
+import { usePaymentConfig } from '../utils/razorpay'
 import toast from 'react-hot-toast'
 import { calcCompletion } from '../utils/profileCompletion'
 
@@ -13,6 +14,9 @@ export default function PaymentSettings() {
   const navigate = useNavigate()
   const isClient = user.role === 'client'
   const isFreelancer = user.role === 'freelancer'
+  const payConfig = usePaymentConfig()
+  // Bank/UPI transfers need RazorpayX on the server; otherwise earnings stay in the wallet
+  const bankPayouts = payConfig?.payouts === true
 
   const [portfolio, setPortfolio] = useState(null)
   const [contracts, setContracts] = useState([])
@@ -314,7 +318,9 @@ export default function PaymentSettings() {
                         </button>
                       </div>
                     ) : (
-                      <p className="mt-3 flex items-center gap-2 border-t border-slate-200 pt-3 text-sm text-slate-600">{check}Payouts go here when milestones are released.</p>
+                      <p className="mt-3 flex items-start gap-2 border-t border-slate-200 pt-3 text-sm text-slate-600">{check}
+                        {bankPayouts ? 'Payouts go here when milestones are released.' : 'Earnings are credited to your SafeLancer wallet. Transfers to this account start once bank payouts are enabled.'}
+                      </p>
                     )}
                   </div>
                 )}

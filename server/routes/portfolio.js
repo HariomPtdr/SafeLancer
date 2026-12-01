@@ -7,7 +7,7 @@ const Portfolio = require('../models/Portfolio');
 const auth = require('../middleware/auth');
 const { calcCompletion } = require('../utils/profileCompletion');
 const isTestMode = require('../utils/isTestMode');
-const { checkCheckoutResponse } = require('../services/razorpay');
+const { checkCheckoutResponse, payoutsEnabled, razorpayErrorMessage } = require('../services/razorpay');
 const { uploadToS3 } = require('../utils/s3');
 
 function razorpayClient() {
@@ -269,11 +269,14 @@ router.post('/verify-payout', auth, async (req, res) => {
       return res.status(400).json({ message: 'Select a payout method first' });
     }
 
-    // In test mode skip the live Razorpay calls and mark verified directly
-    if (isTestMode()) {
+    // Demo mode, or live keys without RazorpayX: the details passed format checks above, so mark the
+    // account verified. Earnings go to the in-app wallet; once RazorpayX is configured the Razorpay
+    // contact + fund account are created on the first payout (see releaseService).
+    if (isTestMode() || !payoutsEnabled()) {
+      const ids = isTestMode() ? { razorpayContactId: 'contact_test', razorpayFundAccountId: 'fa_test' } : { razorpayContactId: '', razorpayFundAccountId: '' };
       const updated = await Portfolio.findOneAndUpdate(
         { user: req.user.id },
-        { $set: { paymentVerified: true, razorpayContactId: 'contact_test', razorpayFundAccountId: 'fa_test' } },
+        { $set: { paymentVerified: true, ...ids } },
         { new: true }
       );
       const completion = calcCompletion(req.user.role, updated.toObject());
@@ -325,9 +328,8 @@ router.post('/verify-payout', auth, async (req, res) => {
 
     res.json({ paymentVerified: true, completionPercent: completion });
   } catch (err) {
-    // Razorpay validation errors have a specific shape
-    const msg = err?.error?.description || err?.message || 'Verification failed';
-    res.status(400).json({ message: msg });
+    console.error('[payout] verify-payout failed:', razorpayErrorMessage(err));
+    res.status(400).json({ message: razorpayErrorMessage(err, 'Verification failed') });
   }
 });
 

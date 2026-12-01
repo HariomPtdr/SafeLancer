@@ -57,8 +57,9 @@ async function initiateFreelancerPayout(milestone, overrideAmount, overrideType)
       return;
     }
 
-    if (!freelancerPortfolio?.payoutDetailsAdded) {
-      // Credit wallet immediately even without bank details; bank transfer happens once they add details
+    const { payoutsEnabled } = require('./razorpay');
+    if (!freelancerPortfolio?.payoutDetailsAdded || !payoutsEnabled()) {
+      // Credit the in-app wallet when there are no payout details or RazorpayX isn't configured
       const payoutId = 'payout_wallet_' + Date.now();
       await Milestone.findByIdAndUpdate(milestone._id, { payoutId, payoutStatus: 'processed', payoutInitiatedAt: new Date() });
       await recordTransaction(milestone, amount, type, payoutId);

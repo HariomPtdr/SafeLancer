@@ -8,7 +8,7 @@ const { applyPayment } = require('../services/paymentEvents');
 router.get('/config', (req, res) => {
   const key = process.env.RAZORPAY_KEY_ID || '';
   const mode = key.startsWith('rzp_live_') ? 'live' : key.startsWith('rzp_test_') ? 'test' : 'demo';
-  res.json({ mode, keyId: mode === 'demo' ? null : key });
+  res.json({ mode, keyId: mode === 'demo' ? null : key, payouts: mode !== 'demo' && Boolean(process.env.RAZORPAY_ACCOUNT_NUMBER) });
 });
 
 // POST /api/payments/webhook — Razorpay server-to-server events.

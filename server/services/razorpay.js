@@ -40,4 +40,15 @@ function checkCheckoutResponse(body, expectedOrderId) {
   return null;
 }
 
-module.exports = { getRazorpay, verifyPaymentSignature, verifyWebhookSignature, checkCheckoutResponse };
+// Bank/UPI payouts need RazorpayX (separate activation) and its account number.
+// Without it, freelancer earnings stay in the in-app wallet.
+function payoutsEnabled() {
+  return Boolean(process.env.RAZORPAY_ACCOUNT_NUMBER);
+}
+
+// Readable message from a Razorpay SDK error ({ error: { description } }) or an axios error.
+function razorpayErrorMessage(err, fallback = 'Razorpay request failed') {
+  return err?.error?.description || err?.response?.data?.error?.description || err?.message || fallback;
+}
+
+module.exports = { getRazorpay, verifyPaymentSignature, verifyWebhookSignature, checkCheckoutResponse, payoutsEnabled, razorpayErrorMessage };

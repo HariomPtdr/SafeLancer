@@ -238,18 +238,11 @@ async function seed() {
   // ─── JOB 2: New application pipeline demo ────────────────────────────────
   //
   // Shows the full hiring pipeline in one job:
-  //   Sam Developer    → interviewed  (client sees in "Awaiting Your Decision")
-  //   Priya Designer   → interview_scheduled TODAY  (client sees in "Interviews Scheduled Today")
+  //   Sam Developer    → shortlisted (client can hire or reject)
+  //   Priya Designer   → applied (client can shortlist, schedule an interview or reject)
   //
-  // Client can:  Hire Sam | Negotiate Sam | Reject Sam
-  //             Join Priya's interview | Mark Done
   //
   // Freelancers see their status in "My Applications" on their dashboard
-
-  const todayAt3pm = new Date();
-  todayAt3pm.setHours(15, 0, 0, 0);
-
-  const interviewRoomId = 'interview-' + crypto.randomUUID();
 
   const job2Phases = [
     {
@@ -300,26 +293,20 @@ async function seed() {
     scopeHash: job2Hash,
     phases: job2Phases,
     bids: [
-      // Sam: went through full pipeline → interviewed, waiting for client decision
+      // Sam: shortlisted, client can hire
       {
         freelancer: sam._id,
         proposal: 'I have built 5+ dashboards with React and Recharts. I can deliver a pixel-perfect, fully responsive solution with dark mode and role-based access. Here is my approach: Week 1 — layout and chart components, Week 2 — API integration and auth, Week 3 — polish and QA.',
-        status: 'interviewed',
+        status: 'shortlisted',
         appliedAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
         shortlistedAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
-        interviewScheduledAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-        meetingRoomId: 'interview-sam-demo-done',
-        interviewDoneAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000),
       },
-      // Priya: interview scheduled for TODAY — live interview room ready
+      // Priya: new application
       {
         freelancer: priya._id,
         proposal: 'As a UI/UX focused frontend developer I specialise in exactly this kind of project. My dashboards are known for their clean aesthetics and smooth interactions. I will start with a Figma prototype for approval before coding so you know exactly what you are getting.',
-        status: 'interview_scheduled',
+        status: 'applied',
         appliedAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000),
-        shortlistedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
-        interviewScheduledAt: todayAt3pm,
-        meetingRoomId: interviewRoomId,
       }
     ]
   });
@@ -393,62 +380,18 @@ async function seed() {
   console.log('  admin@test.com         / Test@123  → Admin');
 
   console.log('\n── What you can demo ────────────────────────────────────────────');
-
   console.log('\n  [CLIENT — client@test.com]');
-  console.log('  Dashboard → "Interviews Scheduled Today"');
-  console.log('    • Priya Designer has an interview at 3:00 PM today');
-  console.log('    • Click "Join Interview" → opens WebRTC interview room');
-  console.log('');
-  console.log('  Dashboard → "Awaiting Your Decision"');
-  console.log('    • Sam Developer — interviewed, ready for decision');
-  console.log('    • [Hire] → creates contract at ₹50,000 + auto-generates milestones');
-  console.log('    • [Negotiate] → opens negotiation room starting at ₹50,000');
-  console.log('    • [Reject] → marks rejected');
-  console.log('');
-  console.log('  Dashboard → "My Posted Jobs"');
-  console.log('    • "Build React Dashboard" shows: 1 applied · 1 shortlisted (pipeline counts)');
-  console.log('    • [Manage Applications] → Job Detail page with pipeline tabs');
-  console.log('');
-  console.log('  Job Detail → "Build React Dashboard" (/jobs/' + job2._id + ')');
-  console.log('    Tabs:  All(2) | Shortlisted(1) | Interview(1) | Interviewed(1)');
-  console.log('    • Sam (Interviewed tab) → [Hire Directly ₹50,000] [Start Negotiation] [Reject]');
-  console.log('    • Priya (Interview tab) → [Join Interview] [Mark Done]');
-  console.log('');
-  console.log('  Job 3 "Fitness Tracker" → No applications yet → freelancers can apply');
-
-  console.log('\n  [FREELANCER — freelancer@test.com  (Sam)]');
-  console.log('  Dashboard → "My Applications"');
-  console.log('    • "Build React Dashboard" — status: Interviewed (pipeline bar shows progress)');
-  console.log('    • "Build E-Commerce Website" — active contract → [View Contract]');
-  console.log('  After client hires: status becomes Hired → [View Contract] link appears');
-  console.log('  After client negotiates: status becomes In Negotiation → [View Negotiation] link');
-
-  console.log('\n  [FREELANCER — freelancer2@test.com  (Priya)]');
-  console.log('  Dashboard → "My Applications"');
-  console.log('    • "Build React Dashboard" — status: Interview Scheduled at 3:00 PM today');
-  console.log('    • [Join Interview] button → opens WebRTC room (same room as client)');
-  console.log('  Interview room ID: ' + interviewRoomId);
-
-  console.log('\n  [EXISTING CONTRACT DEMO — still intact]');
-  console.log('  Client or Sam → Contracts → "Build E-Commerce Website"');
-  console.log('    • Phase 1 & Advance: Released ✓');
-  console.log('    • Phase 2: In Review → client can [Approve] or [Reject]');
-  console.log('    • Phase 3: Pending Deposit → client needs to fund');
-
+  console.log('  • "Build E-Commerce Website" contract: advance and Phase 1 released,');
+  console.log('    Phase 2 in review ([Approve] or [Reject]), Phase 3 waiting for funding');
+  console.log('  • "Build React Dashboard" (/jobs/' + job2._id + '): Sam is shortlisted');
+  console.log('    and can be hired; Priya has applied and can be shortlisted or rejected');
+  console.log('  • "Fitness Tracker": open job with no applications yet');
+  console.log('\n  [FREELANCER — freelancer@test.com (Sam) / freelancer2@test.com (Priya)]');
+  console.log('  • Dashboard → "My Applications" shows each application status');
+  console.log('  • Sam → Contracts → "Build E-Commerce Website" to submit work');
   console.log('\n  [ADMIN — admin@test.com]');
-  console.log('  /admin → dispute management (disputes auto-created on 2nd rejection)');
-
-  console.log('\n── Interview Room (both parties use this link) ──────────────────');
-  console.log('  /interview/' + interviewRoomId + '?job=Build%20React%20Dashboard&jobId=' + job2._id);
-
-  console.log('\n── Quick flow to demo from zero ────────────────────────────────');
-  console.log('  1. Login as Priya → Browse Jobs → Apply to "Fitness Tracker" (new application)');
-  console.log('  2. Login as Client → Dashboard → shortlist Priya → schedule interview');
-  console.log('  3. Login as Client → "Awaiting Your Decision" → Hire Sam');
-  console.log('  4. Watch Sam\'s dashboard update: Interviewed → Hired + View Contract');
-  console.log('  5. Open two browsers → Client + Priya → Join Interview → WebRTC call');
+  console.log('  • /admin → verify freelancers, resolve disputes (auto-created on 2nd rejection)');
   console.log('');
-
   await mongoose.disconnect();
   process.exit(0);
 }

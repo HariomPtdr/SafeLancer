@@ -76,7 +76,8 @@ router.get('/certificate/:hash', async (req, res) => {
     doc.text(`Client: ${milestone.client?.name || 'Unknown'}`);
     doc.text(`Freelancer: ${milestone.freelancer?.name || 'Unknown'}`);
     doc.text(`Milestone: ${milestone.title}`);
-    doc.text(`Amount: ₹${milestone.amount}`);
+    // PDFKit's built-in Helvetica has no ₹ glyph (it renders as "¹"), so spell the currency out
+    doc.text(`Amount: Rs. ${Number(milestone.amount || 0).toLocaleString('en-IN')}`);
     doc.text(`Status: ${milestone.status}`);
     doc.text(`Submitted: ${milestone.submittedAt?.toDateString() || 'N/A'}`);
     doc.text(`Released: ${milestone.releasedAt?.toDateString() || 'Pending'}`);
